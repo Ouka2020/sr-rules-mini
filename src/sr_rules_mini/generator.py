@@ -11,6 +11,8 @@ DOMAIN_LIST_REPO = "https://github.com/v2fly/domain-list-community.git"
 RULES_FILE = ROOT / "rules.txt"
 TEMPLATE_FILE = ROOT / "template.conf"
 CONF_FILE = ROOT / "sr-rules.conf"
+# 未显式指定策略的规则默认使用此策略
+DEFAULT_POLICY = "Proxy"
 
 
 def ensure_domain_list() -> None:
@@ -36,6 +38,8 @@ def ensure_domain_list() -> None:
 def expand_geosite(name: str) -> list[str]:
     """把 geosite 列表名（可带 @attr 过滤）展开为 Shadowrocket 规则条目。"""
     code, _, attr = name.partition("@")
+    # domain-list-community 的文件名均为小写
+    code = code.lower()
     entries: list[str] = []
     seen_names: set[str] = set()
     seen_entries: set[str] = set()
@@ -105,9 +109,11 @@ def build_rules() -> list[str]:
             continue
         parts = [part.strip() for part in line.split(",")]
         if parts[0].upper() == "GEOSITE":
+            if len(parts) == 2:
+                parts.append(DEFAULT_POLICY)
             if len(parts) != 3:
                 raise ValueError(
-                    f"rules.txt 第 {lineno} 行格式应为 GEOSITE,<列表名>,<策略>：{raw}"
+                    f"rules.txt 第 {lineno} 行格式应为 GEOSITE,<列表名>[,<策略>]：{raw}"
                 )
             _, name, policy = parts
             expanded = expand_geosite(name)
@@ -118,7 +124,11 @@ def build_rules() -> list[str]:
             print(f"GEOSITE,{name} 展开为 {len(expanded)} 条规则 -> {policy}")
             rules.extend(f"{item},{policy}" for item in expanded)
         else:
-            rules.append(line)
+            # 普通规则缺策略时补默认策略（FINAL/MATCH 的第二段即策略，不处理）
+            if len(parts) == 2 and parts[0].upper() not in {"FINAL", "MATCH"}:
+                rules.append(f"{parts[0]},{parts[1]},{DEFAULT_POLICY}")
+            else:
+                rules.append(line)
     return rules
 
 

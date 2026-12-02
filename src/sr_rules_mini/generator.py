@@ -243,20 +243,25 @@ def expand_geosite(name: str) -> list[str]:
                 continue
             tokens = line.split()
             entry = tokens[0]
-            entry_attrs = frozenset(tok.removeprefix("@") for tok in tokens[1:])
+            entry_attrs = frozenset(tok.removeprefix("@")
+                                    for tok in tokens[1:])
             if entry.startswith("include:"):
-                sub = walk(entry.removeprefix("include:"), stack + (list_name,))
+                sub = walk(entry.removeprefix(
+                    "include:"), stack + (list_name,))
                 # include 带属性时只引入子列表中带相应属性的条目
                 if entry_attrs:
                     sub = [item for item in sub if item[2] & entry_attrs]
                 result.extend(sub)
                 continue
             if entry.startswith("full:"):
-                result.append(("DOMAIN", entry.removeprefix("full:"), entry_attrs))
+                result.append(
+                    ("DOMAIN", entry.removeprefix("full:"), entry_attrs))
             elif entry.startswith("domain:"):
-                result.append(("DOMAIN-SUFFIX", entry.removeprefix("domain:"), entry_attrs))
+                result.append(
+                    ("DOMAIN-SUFFIX", entry.removeprefix("domain:"), entry_attrs))
             elif entry.startswith("keyword:"):
-                result.append(("DOMAIN-KEYWORD", entry.removeprefix("keyword:"), entry_attrs))
+                result.append(
+                    ("DOMAIN-KEYWORD", entry.removeprefix("keyword:"), entry_attrs))
             elif entry.startswith("regexp:"):
                 regexp = entry.removeprefix("regexp:")
                 logger.debug(f"正则 [{list_name}]: {regexp}")

@@ -4,10 +4,12 @@
 
 ## 工作原理
 
-```
-rules.txt（规则源）──────┐
-template.conf（配置骨架）─┼──> sr-rules-mini ──> sr-rules.conf
-domain-list-community ───┘        （自动克隆 / 更新）
+```mermaid
+flowchart LR
+    rules["rules.txt<br/>规则源"] --> gen["sr-rules-mini"]
+    template["template.conf<br/>配置骨架"] --> gen
+    data["domain-list-community<br/>v2fly 域名数据<br/>自动克隆 / 更新"] --> gen
+    gen --> conf["sr-rules.conf<br/>生成产物"]
 ```
 
 ## 文件说明
@@ -59,7 +61,7 @@ FINAL,Direct
 
 ## 自动化
 
-[.github/workflows/build-rules.yml](.github/workflows/build-rules.yml) 配置了 GitHub Actions：
+配置了 GitHub Actions：
 
 - 每周一 03:19（北京时间）在 `main` 分支自动执行
 - 产物有变化时由 `github-actions[bot]` 自动提交推送

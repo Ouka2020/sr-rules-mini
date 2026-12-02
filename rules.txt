@@ -1,0 +1,3 @@
+DOMAIN-SUFFIX,metacubex.one,Proxy
+GEOSITE,google,Proxy
+FINAL,Direct

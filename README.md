@@ -19,7 +19,7 @@ flowchart LR
 | `rules.txt` | 规则源，支持 `GEOSITE` 展开 |
 | `template.conf` | 配置骨架，提供 `[General]`、`[URL Rewrite]`、`[MITM]` 等静态段 |
 | `sr-rules.conf` | 生成产物，请勿手动编辑 |
-| `domain-list-community/` | v2fly 域名数据，由工具自动管理（已 gitignore） |
+| `domain-list-community/` | v2fly 域名数据，由工具自动管理 |
 
 ## 使用
 

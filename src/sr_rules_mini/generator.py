@@ -221,43 +221,42 @@ def expand_geosite(name: str) -> list[str]:
     code, _, attr = name.partition("@")
     # domain-list-community 的文件名均为小写
     code = code.lower()
-    entries: list[str] = []
-    seen_names: set[str] = set()
-    seen_entries: set[str] = set()
+    cache: dict[str, list[tuple[str, str, frozenset[str]]]] = {}
 
-    def add(rule_type: str, value: str) -> None:
-        item = f"{rule_type},{value}"
-        if item not in seen_entries:
-            seen_entries.add(item)
-            entries.append(item)
-
-    def walk(list_name: str) -> None:
-        if list_name in seen_names:
-            return
-        seen_names.add(list_name)
+    def walk(
+        list_name: str, stack: tuple[str, ...] = ()
+    ) -> list[tuple[str, str, frozenset[str]]]:
+        """递归展开列表，返回（规则类型, 值, 属性集合）条目列表。"""
+        if list_name in cache:
+            return cache[list_name]
+        if list_name in stack:
+            return []
         path = GEOSITE_DIR / "data" / list_name
         if not path.exists():
             raise FileNotFoundError(
                 f"domain-list-community 中不存在列表 {list_name}（由 {name} 引用）"
             )
+        result: list[tuple[str, str, frozenset[str]]] = []
         for raw in path.read_text(encoding="utf-8").splitlines():
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
             tokens = line.split()
-            entry, attrs = tokens[0], tokens[1:]
+            entry = tokens[0]
+            entry_attrs = frozenset(tok.removeprefix("@") for tok in tokens[1:])
             if entry.startswith("include:"):
-                walk(entry.removeprefix("include:"))
-                continue
-            # 指定 @attr 时只保留带该属性的条目
-            if attr and f"@{attr}" not in attrs:
+                sub = walk(entry.removeprefix("include:"), stack + (list_name,))
+                # include 带属性时只引入子列表中带相应属性的条目
+                if entry_attrs:
+                    sub = [item for item in sub if item[2] & entry_attrs]
+                result.extend(sub)
                 continue
             if entry.startswith("full:"):
-                add("DOMAIN", entry.removeprefix("full:"))
+                result.append(("DOMAIN", entry.removeprefix("full:"), entry_attrs))
             elif entry.startswith("domain:"):
-                add("DOMAIN-SUFFIX", entry.removeprefix("domain:"))
+                result.append(("DOMAIN-SUFFIX", entry.removeprefix("domain:"), entry_attrs))
             elif entry.startswith("keyword:"):
-                add("DOMAIN-KEYWORD", entry.removeprefix("keyword:"))
+                result.append(("DOMAIN-KEYWORD", entry.removeprefix("keyword:"), entry_attrs))
             elif entry.startswith("regexp:"):
                 regexp = entry.removeprefix("regexp:")
                 logger.debug(f"正则 [{list_name}]: {regexp}")
@@ -265,7 +264,7 @@ def expand_geosite(name: str) -> list[str]:
                 if wildcards is not None:
                     for wc in wildcards:
                         logger.debug(f"  -> DOMAIN-WILDCARD,{wc}")
-                        add("DOMAIN-WILDCARD", wc)
+                        result.append(("DOMAIN-WILDCARD", wc, entry_attrs))
                 else:
                     pattern = preprocess_regexp(regexp)
                     if "," in pattern:
@@ -273,11 +272,21 @@ def expand_geosite(name: str) -> list[str]:
                         logger.warning(f"正则含逗号无法直接输出，已跳过：{pattern}")
                     else:
                         logger.debug(f"  -> URL-REGEX,{pattern}")
-                        add("URL-REGEX", pattern)
+                        result.append(("URL-REGEX", pattern, entry_attrs))
             else:
-                add("DOMAIN-SUFFIX", entry)
+                result.append(("DOMAIN-SUFFIX", entry, entry_attrs))
+        cache[list_name] = result
+        return result
 
-    walk(code)
+    items = walk(code)
+    # 顶层列表名带 @attr 时同样过滤
+    if attr:
+        items = [item for item in items if attr in item[2]]
+    entries: list[str] = []
+    for rule_type, value, _ in items:
+        item = f"{rule_type},{value}"
+        if item not in entries:
+            entries.append(item)
     return entries
 
 
@@ -314,6 +323,7 @@ def build_rules() -> list[str]:
     def append(rule: str) -> None:
         """按 TYPE,VALUE 全局去重，保留首次出现的策略。"""
         nonlocal deduped, conflicts
+        rule = rule.strip()
         key = ",".join(rule.split(",")[:2])
         if key in seen:
             deduped += 1
@@ -326,11 +336,9 @@ def build_rules() -> list[str]:
     for lineno, raw in enumerate(
         RULES_FILE.read_text(encoding="utf-8").splitlines(), start=1
     ):
-        line = raw.strip()
+        # "#" 起为注释，支持整行与行内注释，注释不会写入产物
+        line = raw.split("#", 1)[0].strip()
         if not line:
-            continue
-        if line.startswith("#"):
-            rules.append(line)
             continue
         parts = [part.strip() for part in line.split(",")]
         kind = parts[0].upper()
@@ -352,11 +360,11 @@ def build_rules() -> list[str]:
             for item in expanded:
                 append(f"{item},{policy}")
         else:
-            # 普通规则缺策略时补默认策略（FINAL/MATCH 的第二段即策略，不处理）
+            # 普通规则重新拼接各字段，保证逗号两侧无空格
+            # 缺策略时补默认策略（FINAL/MATCH 的第二段即策略，不处理）
             if len(parts) == 2 and parts[0].upper() not in {"FINAL", "MATCH"}:
-                append(f"{parts[0]},{parts[1]},{DEFAULT_POLICY}")
-            else:
-                append(line)
+                parts.append(DEFAULT_POLICY)
+            append(",".join(parts))
     if deduped:
         logger.debug(
             f"全局去重 {deduped} 条重复规则"

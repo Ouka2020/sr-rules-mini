@@ -45,12 +45,13 @@ uv run sr-rules-mini debug
 
 ## rules.txt 语法
 
-普通规则行原样输出到 `[Rule]` 段，`#` 开头的行为注释：
+规则行原样输出到 `[Rule]` 段。`#` 起为注释，支持整行注释与行尾注释，注释仅用于 rules.txt 说明，不会写入产物：
 
 ```txt
-# 示例
+# 整行注释：广告拦截列表放在最前，优先 REJECT
+GEOSITE,category-ads-all,REJECT
 DOMAIN-SUFFIX,metacubex.one,Proxy
-GEOSITE,google,Proxy
+GEOSITE,google,Proxy   # 行尾注释：Google 服务走代理
 GEOIP,telegram
 FINAL,Direct
 ```

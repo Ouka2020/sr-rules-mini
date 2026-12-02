@@ -14,16 +14,23 @@ CONF_FILE = ROOT / "sr-rules.conf"
 
 
 def ensure_domain_list() -> None:
-    """确保 domain-list-community 数据存在，缺失时克隆仓库。"""
+    """确保 domain-list-community 数据可用，缺失时克隆仓库，已存在时拉取更新。"""
     # 以 data/0x0 作为仓库已存在的标记文件
     if (DOMAIN_LIST_DIR / "data" / "0x0").exists():
-        return
-    print(f"{DOMAIN_LIST_DIR} 不存在，正在克隆 {DOMAIN_LIST_REPO} ...")
-    subprocess.run(
-        ["git", "clone", "--depth", "1",
-            DOMAIN_LIST_REPO, str(DOMAIN_LIST_DIR)],
-        check=True,
-    )
+        print(f"正在更新 geosite 数据...", end="")
+        subprocess.run(
+            ["git", "-C", str(DOMAIN_LIST_DIR), "pull", "--ff-only"],
+            check=True,
+        )
+    else:
+        print(f"正在下载 geosite 数据...", end="")
+        subprocess.run(
+            ["git", "clone", "--depth", "1",
+             DOMAIN_LIST_REPO, str(DOMAIN_LIST_DIR)],
+            check=True,
+        )
+
+    print("完成")
 
 
 def expand_geosite(name: str) -> list[str]:
@@ -156,4 +163,4 @@ def main() -> None:
     ensure_domain_list()
     rules = build_rules()
     write_conf(rules)
-    print(f"已生成 {CONF_FILE}，[Rule] 段共 {len(rules)} 行")
+    print(f"生成成功")

@@ -1,0 +1,37 @@
+name: Build sr-rules.conf
+
+on:
+  schedule:
+    # 每周一 03:19（北京时间，即每周日 19:19 UTC）自动更新
+    - cron: "19 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # 仅 main 分支执行
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Generate sr-rules.conf
+        run: uv run sr-rules-mini
+
+      - name: Commit and push changes
+        run: |
+          if git diff --quiet -- sr-rules.conf; then
+            echo "sr-rules.conf 无变化，跳过提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sr-rules.conf
+          git commit -m "chore: 周期性更新 sr-rules.conf"
+          git push

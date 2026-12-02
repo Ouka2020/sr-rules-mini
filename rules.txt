@@ -9,6 +9,7 @@ GEOSITE,V2RAY
 DOMAIN-SUFFIX,hibitsoft.ir
 GEOSITE,jsdelivr
 GEOSITE,facebook
+GEOIP,facebook
 DOMAIN-SUFFIX,xnview.com
 DOMAIN-SUFFIX,typora.io
 DOMAIN-SUFFIX,nextjs.org
@@ -18,8 +19,11 @@ GEOSITE,reddit
 DOMAIN-SUFFIX,greasyfork.org
 GEOSITE,medium
 GEOSITE,twitter
+GEOIP,twitter
 GEOSITE,github
 DOMAIN-SUFFIX,metacubex.one
 GEOSITE,google
+GEOIP,google
 GEOSITE,telegram
+GEOIP,telegram
 FINAL,Direct

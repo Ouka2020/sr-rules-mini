@@ -30,7 +30,8 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Generate sr-rules.conf
-        run: uv run sr-rules-mini
+        # CI 日志中输出完整调试信息（正则转换、展开与去重统计、git 输出）
+        run: uv run sr-rules-mini debug
 
       - name: Commit and push changes
         run: |

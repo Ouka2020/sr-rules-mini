@@ -1,6 +1,6 @@
 # sr-rules-mini
 
-根据规则源文件自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：支持把 `GEOSITE` 规则展开为 Shadowrocket 的 `DOMAIN` / `DOMAIN-SUFFIX` 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 同步域名数据。
+根据规则源文件自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：支持把 `GEOSITE` 规则展开为 Shadowrocket 的 `DOMAIN` / `DOMAIN-SUFFIX` 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 与 Loyalsoldier 的 [geoip](https://github.com/Loyalsoldier/geoip) 同步数据。
 
 ## 工作原理
 
@@ -8,7 +8,8 @@
 flowchart LR
     rules["rules.txt<br/>规则源"] --> gen["sr-rules-mini"]
     template["template.conf<br/>配置骨架"] --> gen
-    data["domain-list-community<br/>v2fly 域名数据<br/>自动克隆 / 更新"] --> gen
+    data["geosite 域名数据<br/>解析"] --> gen
+    ip["geoip IP 数据<br/>解析"] --> gen
     gen --> conf["sr-rules.conf<br/>生成产物"]
 ```
 
@@ -16,10 +17,11 @@ flowchart LR
 
 | 文件 | 用途 |
 | --- | --- |
-| `rules.txt` | 规则源，支持 `GEOSITE` 展开 |
+| `rules.txt` | 规则源，支持 `GEOSITE` 和 `GEOIP` 展开 |
 | `template.conf` | 配置骨架，提供 `[General]`、`[URL Rewrite]`、`[MITM]` 等静态段 |
 | `sr-rules.conf` | 生成产物，请勿手动编辑 |
-| `domain-list-community/` | v2fly 域名数据，由工具自动管理 |
+| `domain-list-community/` | `GEOSITE` 数据（仅 `data` 目录，稀疏克隆），由工具自动管理 |
+| `geoip/` | `GEOIP` 数据（仅 `text` 目录，稀疏克隆），由工具自动管理 |
 
 ## 使用
 
@@ -29,35 +31,44 @@ flowchart LR
 uv run sr-rules-mini
 ```
 
+需要查看调试信息（如正则到 `DOMAIN-WILDCARD`/`URL-REGEX` 的逐条转换过程）时，追加 `debug` 参数：
+
+```sh
+uv run sr-rules-mini debug
+```
+
 每次执行会：
 
-1. 检查 `domain-list-community`：不存在则 `git clone`（浅克隆），已存在则 `git pull` 更新
-2. 解析 `rules.txt`，把 `GEOSITE` 行展开为具体域名规则
-3. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并刷新首行 `# build time`（UTC）
+1. 检查 `GEOSITE` 和 `GEOIP`：不存在则下载，已存在则更新
+2. 解析 `rules.txt`，把 `GEOSITE` 和 `GEOIP` 行展开为具体域名规则
+3. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
 
 ## rules.txt 语法
 
 普通规则行原样输出到 `[Rule]` 段，`#` 开头的行为注释：
 
-```
+```txt
 # 示例
 DOMAIN-SUFFIX,metacubex.one,Proxy
 GEOSITE,google,Proxy
+GEOIP,telegram
 FINAL,Direct
 ```
 
-`GEOSITE,<列表名>[@<属性>],<策略>` 会展开为多条规则，映射关系：
+`GEOSITE,<列表名>[@<属性>][,<策略>]` 会展开为多条规则，映射关系：
 
-| domain-list-community 条目 | 生成规则 |
+| geo 条目 | 生成规则 |
 | --- | --- |
 | `example.com` / `domain:example.com` | `DOMAIN-SUFFIX,example.com,<策略>` |
 | `full:www.example.com` | `DOMAIN,www.example.com,<策略>` |
 | `keyword:xxx` | `DOMAIN-KEYWORD,xxx,<策略>` |
-| `regexp:...` | 跳过（Shadowrocket 不支持域名正则） |
+| `regexp:...` | 优先转 `DOMAIN-WILDCARD`：字面保留，`\d` `\w` `[...]` 等单字符转 `?`，可变长度转 `*`，选择组 `(a|b)` 拆多条，`(^|\.)` 拆裸域 + 子域两条；无法表达时回退 `URL-REGEX`：末尾 `$` 改为 `/`、补协议头锚定、量词字符类转 `[a-z]*`，含逗号跳过 |
 | `include:other` | 递归展开子列表 |
 | `@cn`、`@ads` 等属性 | 默认包含全部条目；`GEOSITE,google@cn` 仅取带该属性的条目 |
 
-生成结果自动去重并保持声明顺序。
+`GEOIP,<列表名>[,<策略>]` 从 `geoip/text/<列表名>.txt` 展开：IPv4 CIDR 转为 `IP-CIDR,<cidr>,<策略>`，IPv6 CIDR 转为 `IP-CIDR6,<cidr>,<策略>`。
+
+生成结果按 `<类型>,<值>` 全局去重并保持声明顺序，策略冲突时保留首次出现的策略；`GEOSITE`/`GEOIP` 省略策略时默认使用 `Proxy`。
 
 ## 自动化
 

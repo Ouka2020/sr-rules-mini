@@ -7,7 +7,9 @@ authors = [
     { name = "Ouka2011", email = "ouka2011.oc@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "loguru>=0.8.0",
+]
 
 [project.scripts]
 sr-rules-mini = "sr_rules_mini:main"

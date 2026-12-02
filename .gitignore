@@ -226,3 +226,6 @@ __marimo__/
 
 # geosite data
 domain-list-community/
+
+# geoip data
+geoip/

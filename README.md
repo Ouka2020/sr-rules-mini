@@ -17,12 +17,11 @@ flowchart LR
 
 | 文件 | 用途 |
 | --- | --- |
-| `cfw-parse/rules.yaml` | 规则源（仅检出 `rules.yaml` 的稀疏克隆），由工具自动拉取/更新；`reject` / `proxy` 两段，支持 `GEOSITE` 和 `GEOIP` 展开 |
 | `template.conf` | 配置骨架，提供 `[General]`、`[URL Rewrite]`、`[MITM]` 等静态段 |
 | `sr-rules.conf` | 生成产物，请勿手动编辑 |
-| `domain-list-community/` | `GEOSITE` 数据（仅 `data` 目录，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
-| `geoip/` | `GEOIP` 数据（仅 `text` 目录，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
-| `cfw-parse/` | 规则源镜像（仅 `rules.yaml`，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
+| `domain-list-community/` | `GEOSITE` 数据，由工具自动管理，每次执行同步到远端最新 |
+| `geoip/` | `GEOIP` 数据，由工具自动管理，每次执行同步到远端最新 |
+| `cfw-parse/` | 规则源镜像，由工具自动管理，每次执行同步到远端最新 |
 
 ## 使用
 
@@ -40,16 +39,13 @@ uv run sr-rules-mini debug
 
 每次执行会：
 
-1. 检查 `cfw-parse/rules.yaml`：不存在则以稀疏克隆方式拉取（仅检出 `rules.yaml`），已存在则同步到远端最新
-2. 检查 `GEOSITE` 和 `GEOIP` 数据镜像：不存在则稀疏克隆，已存在则同步到远端最新
-3. 解析 `cfw-parse/rules.yaml`，把 `GEOSITE` 和 `GEOIP` 条目展开为具体域名规则
-4. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
-
-数据镜像采用 `fetch` + `reset --hard` 对齐远端：`geoip` 的 `release` 分支会被周期性强推，浅克隆后无法快进，直接丢弃本地偏离。镜像目录均已加入 `.gitignore`，可随时重建。
+1. 检查 `cfw-parse`、`GEOSITE` 和 `GEOIP` 数据镜像：不存在则稀疏克隆，已存在则同步到远端最新
+2. 解析 `cfw-parse/rules.yaml`，把 `GEOSITE` 和 `GEOIP` 条目展开为具体域名规则
+3. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
 
 ## rules.yaml 语法
 
-规则源为 `cfw-parse/rules.yaml`，含两个列表分段，按 `reject`、`proxy` 的顺序原样输出到 `[Rule]` 段：
+规则源为含两个列表分段，按 `reject`、`proxy` 的顺序原样输出到 `[Rule]` 段：
 
 ```yaml
 # 固定走 REJECT 的完整规则

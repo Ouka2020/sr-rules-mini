@@ -1,4 +1,4 @@
-"""根据 rules.txt 生成 Shadowrocket 配置 sr-rules.conf。"""
+"""根据 cfw-parse/rules.yaml 生成 Shadowrocket 配置 sr-rules.conf。"""
 
 import re
 import subprocess
@@ -6,12 +6,16 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import yaml
 from loguru import logger
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
-RULES_FILE = ROOT / "rules.txt"
+CFW_PARSE_DIR = ROOT / "cfw-parse"
+CFW_PARSE_REPO = "https://github.com/Ouka2020/cfw-parse.git"
+CFW_PARSE_BRANCH = "main"
+RULES_FILE = CFW_PARSE_DIR / "rules.yaml"
 TEMPLATE_FILE = ROOT / "template.conf"
 CONF_FILE = ROOT / "sr-rules.conf"
 
@@ -30,11 +34,16 @@ DEFAULT_POLICY = "Proxy"
 DEBUG = False
 
 
-def run(cmd: list[str]) -> None:
-    """执行外部命令；输出写入 debug 日志，失败时记录错误后抛出。"""
+def run(cmd: list[str], cwd: Path | None = None) -> None:
+    """执行外部命令（10 分钟超时）；输出写入 debug 日志，失败时记录错误后抛出。"""
     try:
         result = subprocess.run(
-            cmd, check=True, capture_output=True, text=True)
+            cmd, check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+            cwd=cwd, timeout=600)
+    except subprocess.TimeoutExpired:
+        logger.error(f"命令执行超时：{' '.join(cmd)}")
+        raise
     except subprocess.CalledProcessError as exc:
         if exc.stderr:
             logger.error(exc.stderr.strip())
@@ -44,12 +53,46 @@ def run(cmd: list[str]) -> None:
             logger.debug(line)
 
 
+def update_mirror(path: Path, branch: str) -> None:
+    """把数据镜像同步到远端分支最新提交（镜像可重建，允许丢弃本地偏离）。"""
+    # release 类分支会被周期性强推，浅克隆后无法快进，只能 fetch 后硬重置
+    run(["git", "-C", str(path), "fetch", "--depth", "1", "origin", branch])
+    run(["git", "-C", str(path), "reset", "--hard", "FETCH_HEAD"])
+
+
+def ensure_cfw_parse() -> None:
+    """确保 cfw-parse 规则源可用（仅检出 rules.yaml），缺失时稀疏克隆，已存在时同步到远端最新。"""
+    if RULES_FILE.exists():
+        logger.info("正在更新 cfw-parse 规则源...")
+        update_mirror(CFW_PARSE_DIR, CFW_PARSE_BRANCH)
+        logger.info("cfw-parse 规则源更新完成")
+        return
+    if (CFW_PARSE_DIR / ".git").exists():
+        # 目录已存在但规则文件缺失（如上游分支暂无 rules.yaml），按镜像重新同步
+        logger.info("正在恢复 cfw-parse 规则源...")
+        update_mirror(CFW_PARSE_DIR, CFW_PARSE_BRANCH)
+        logger.info("cfw-parse 规则源恢复完成")
+        return
+    logger.info("正在下载 cfw-parse 规则源...")
+    run(
+        [
+            "git", "clone", "--filter=blob:none", "--sparse", "--depth", "1",
+            "--no-checkout", "-b", CFW_PARSE_BRANCH, CFW_PARSE_REPO,
+            str(CFW_PARSE_DIR),
+        ]
+    )
+    run(["git", "-C", str(CFW_PARSE_DIR), "sparse-checkout",
+         "set", "--no-cone", "rules.yaml"])
+    run(["git", "-C", str(CFW_PARSE_DIR), "checkout"])
+    logger.info("cfw-parse 规则源下载完成")
+
+
 def ensure_domain_list() -> None:
     """确保 domain-list-community 数据可用（仅 data 目录），缺失时稀疏克隆，已存在时拉取更新。"""
     # 以 data/0x0 作为仓库已存在的标记文件
     if (GEOSITE_DIR / "data" / "0x0").exists():
         logger.info("正在更新 geosite 数据...")
-        run(["git", "-C", str(GEOSITE_DIR), "pull", "--ff-only"])
+        update_mirror(GEOSITE_DIR, GEOSITE_BRANCH)
         logger.info("geosite 数据更新完成")
         return
     logger.info("正在下载 geosite 数据...")
@@ -71,7 +114,7 @@ def ensure_geoip() -> None:
     # 以 text/cn.txt 作为仓库已存在的标记文件
     if (GEOIP_DIR / "text" / "cn.txt").exists():
         logger.info("正在更新 geoip 数据...")
-        run(["git", "-C", str(GEOIP_DIR), "pull", "--ff-only"])
+        update_mirror(GEOIP_DIR, GEOIP_BRANCH)
         logger.info("geoip 数据更新完成")
         return
     logger.info("正在下载 geoip 数据...")
@@ -316,10 +359,32 @@ def expand_geoip(name: str) -> list[str]:
     return entries
 
 
-def build_rules() -> list[str]:
-    "解析 rules.txt ，展开 GEOSITE 行，返回 [Rule] 段的规则行。"
+def load_rule_lines() -> list[str]:
+    """读取 cfw-parse/rules.yaml，返回按序排列的规则行：reject 段在前，proxy 段在后。"""
     if not RULES_FILE.exists():
         raise FileNotFoundError(f"未找到规则源文件 {RULES_FILE}")
+    data = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{RULES_FILE} 顶层应为映射结构")
+    unknown = set(data) - {"reject", "proxy"}
+    if unknown:
+        raise ValueError(
+            f"{RULES_FILE} 含未知分段：{', '.join(sorted(map(str, unknown)))}"
+        )
+    lines: list[str] = []
+    for section in ("reject", "proxy"):
+        entries = data.get(section)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise ValueError(f"{RULES_FILE} 的 {section} 段应为列表")
+        # reject 条目自带策略原样使用；proxy 条目不含策略，由 build_rules 补默认策略
+        lines.extend(str(entry) for entry in entries)
+    return lines
+
+
+def build_rules() -> list[str]:
+    "解析 cfw-parse/rules.yaml，展开 GEOSITE 条目，返回 [Rule] 段的规则行。"
     rules: list[str] = []
     seen: dict[str, str] = {}
     deduped = 0
@@ -338,11 +403,8 @@ def build_rules() -> list[str]:
         seen[key] = rule
         rules.append(rule)
 
-    for lineno, raw in enumerate(
-        RULES_FILE.read_text(encoding="utf-8").splitlines(), start=1
-    ):
-        # "#" 起为注释，支持整行与行内注释，注释不会写入产物
-        line = raw.split("#", 1)[0].strip()
+    for raw in load_rule_lines():
+        line = raw.strip()
         if not line:
             continue
         parts = [part.strip() for part in line.split(",")]
@@ -352,14 +414,14 @@ def build_rules() -> list[str]:
                 parts.append(DEFAULT_POLICY)
             if len(parts) != 3:
                 raise ValueError(
-                    f"rules.txt 第 {lineno} 行格式应为 {kind},<列表名>[,<策略>]：{raw}"
+                    f"规则条目格式应为 {kind},<列表名>[,<策略>]：{raw}"
                 )
             _, name, policy = parts
             expanded = expand_geosite(
                 name) if kind == "GEOSITE" else expand_geoip(name)
             if not expanded:
                 raise ValueError(
-                    f"rules.txt 第 {lineno} 行 {kind},{name} 未展开出任何规则"
+                    f"规则条目 {kind},{name} 未展开出任何规则"
                 )
             logger.debug(f"{kind},{name} 展开为 {len(expanded)} 条规则 -> {policy}")
             for item in expanded:
@@ -430,6 +492,7 @@ def main() -> None:
         ),
     )
     try:
+        ensure_cfw_parse()
         ensure_domain_list()
         ensure_geoip()
         write_conf(build_rules())

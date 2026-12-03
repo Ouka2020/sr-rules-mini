@@ -1,12 +1,12 @@
 # sr-rules-mini
 
-根据规则源文件自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：支持把 `GEOSITE` 规则展开为 Shadowrocket 的 `DOMAIN` / `DOMAIN-SUFFIX` 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 与 Loyalsoldier 的 [geoip](https://github.com/Loyalsoldier/geoip) 同步数据。
+根据规则源自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：以 [cfw-parse](https://github.com/Ouka2020/cfw-parse) 的 `rules.yaml` 为规则源，把 `GEOSITE` / `GEOIP` 规则展开为 Shadowrocket 的域名 / IP 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 与 Loyalsoldier 的 [geoip](https://github.com/Loyalsoldier/geoip) 同步数据。
 
 ## 工作原理
 
 ```mermaid
 flowchart LR
-    rules["rules.txt<br/>规则源"] --> gen["sr-rules-mini"]
+    rules["cfw-parse/rules.yaml<br/>规则源"] --> gen["sr-rules-mini"]
     template["template.conf<br/>配置骨架"] --> gen
     data["geosite 域名数据<br/>解析"] --> gen
     ip["geoip IP 数据<br/>解析"] --> gen
@@ -17,11 +17,12 @@ flowchart LR
 
 | 文件 | 用途 |
 | --- | --- |
-| `rules.txt` | 规则源，支持 `GEOSITE` 和 `GEOIP` 展开 |
+| `cfw-parse/rules.yaml` | 规则源（仅检出 `rules.yaml` 的稀疏克隆），由工具自动拉取/更新；`reject` / `proxy` 两段，支持 `GEOSITE` 和 `GEOIP` 展开 |
 | `template.conf` | 配置骨架，提供 `[General]`、`[URL Rewrite]`、`[MITM]` 等静态段 |
 | `sr-rules.conf` | 生成产物，请勿手动编辑 |
-| `domain-list-community/` | `GEOSITE` 数据（仅 `data` 目录，稀疏克隆），由工具自动管理 |
-| `geoip/` | `GEOIP` 数据（仅 `text` 目录，稀疏克隆），由工具自动管理 |
+| `domain-list-community/` | `GEOSITE` 数据（仅 `data` 目录，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
+| `geoip/` | `GEOIP` 数据（仅 `text` 目录，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
+| `cfw-parse/` | 规则源镜像（仅 `rules.yaml`，稀疏克隆），由工具自动管理，每次执行同步到远端最新 |
 
 ## 使用
 
@@ -39,22 +40,29 @@ uv run sr-rules-mini debug
 
 每次执行会：
 
-1. 检查 `GEOSITE` 和 `GEOIP`：不存在则下载，已存在则更新
-2. 解析 `rules.txt`，把 `GEOSITE` 和 `GEOIP` 行展开为具体域名规则
-3. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
+1. 检查 `cfw-parse/rules.yaml`：不存在则以稀疏克隆方式拉取（仅检出 `rules.yaml`），已存在则同步到远端最新
+2. 检查 `GEOSITE` 和 `GEOIP` 数据镜像：不存在则稀疏克隆，已存在则同步到远端最新
+3. 解析 `cfw-parse/rules.yaml`，把 `GEOSITE` 和 `GEOIP` 条目展开为具体域名规则
+4. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
 
-## rules.txt 语法
+数据镜像采用 `fetch` + `reset --hard` 对齐远端：`geoip` 的 `release` 分支会被周期性强推，浅克隆后无法快进，直接丢弃本地偏离。镜像目录均已加入 `.gitignore`，可随时重建。
 
-规则行原样输出到 `[Rule]` 段。`#` 起为注释，支持整行注释与行尾注释，注释仅用于 rules.txt 说明，不会写入产物：
+## rules.yaml 语法
 
-```txt
-# 整行注释：广告拦截列表放在最前，优先 REJECT
-GEOSITE,category-ads-all,REJECT
-DOMAIN-SUFFIX,metacubex.one,Proxy
-GEOSITE,google,Proxy   # 行尾注释：Google 服务走代理
-GEOIP,telegram
-FINAL,Direct
+规则源为 `cfw-parse/rules.yaml`，含两个列表分段，按 `reject`、`proxy` 的顺序原样输出到 `[Rule]` 段：
+
+```yaml
+# 固定走 REJECT 的完整规则
+reject:
+  - GEOSITE,category-ads-all,REJECT
+
+# 需要走代理的规则前缀（不含目标策略组）
+proxy:
+  - GEOSITE,google
+  - DOMAIN-SUFFIX,metacubex.one
 ```
+
+`reject` 段条目自带策略，原样使用；`proxy` 段条目缺少策略，自动补默认策略 `Proxy`。
 
 `GEOSITE,<列表名>[@<属性>][,<策略>]` 会展开为多条规则，映射关系：
 
@@ -75,5 +83,6 @@ FINAL,Direct
 
 配置了 GitHub Actions：
 
-- 每周一 03:19（北京时间）在 `main` 分支自动执行
+- 每周一 03:19（北京时间）定时执行；`main` 分支上 `template.conf`、`src/sr_rules_mini/**` 或工作流文件变更时也会触发
+- 生成前把 `rules.yaml`、geosite、geoip 同步到远端最新
 - 产物有变化时由 `github-actions[bot]` 自动提交推送

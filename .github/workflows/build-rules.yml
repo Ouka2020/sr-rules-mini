@@ -8,7 +8,6 @@ on:
     branches: [main]
     # 仅在以下文件变更时触发
     paths:
-      - rules.txt
       - template.conf
       - src/sr_rules_mini/**
       - .github/workflows/build-rules.yml

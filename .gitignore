@@ -229,3 +229,6 @@ domain-list-community/
 
 # geoip data
 geoip/
+
+# cfw-parse rules source (sparse clone, rules.yaml only)
+cfw-parse/

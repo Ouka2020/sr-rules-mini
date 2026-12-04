@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    # Check for updates every Monday
+    # Manual trigger: repo Insights > Dependency graph > Dependabot > "Check for updates"
+    # (or Settings > Code security > Dependabot), no config change needed.
+    # Note: pushing any change to this file also triggers a run.
+    schedule:
+      interval: "weekly"

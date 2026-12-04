@@ -1,4 +1,4 @@
-"""根据 cfw-parse/rules.yaml 生成 Shadowrocket 配置 sr-rules.conf。"""
+"""根据 cvr-parse/rules.yaml 生成 Shadowrocket 配置 sr-rules.conf。"""
 
 import re
 import subprocess
@@ -12,10 +12,10 @@ from loguru import logger
 
 ROOT = Path(__file__).resolve().parents[2]
 
-CFW_PARSE_DIR = ROOT / "cfw-parse"
-CFW_PARSE_REPO = "https://github.com/Ouka2020/cfw-parse.git"
-CFW_PARSE_BRANCH = "main"
-RULES_FILE = CFW_PARSE_DIR / "rules.yaml"
+CVR_PARSE_DIR = ROOT / "cvr-parse"
+CVR_PARSE_REPO = "https://github.com/Ouka2020/cvr-parse.git"
+CVR_PARSE_BRANCH = "main"
+RULES_FILE = CVR_PARSE_DIR / "rules.yaml"
 TEMPLATE_FILE = ROOT / "template.conf"
 CONF_FILE = ROOT / "sr-rules.conf"
 
@@ -28,14 +28,16 @@ GEOIP_REPO = "https://github.com/Loyalsoldier/geoip.git"
 GEOIP_BRANCH = "release"
 
 # 未显式指定策略的规则默认使用此策略
-DEFAULT_POLICY = "Proxy"
+DEFAULT_POLICY = "PROXY"
+# reject 段条目未显式指定策略时补此策略
+REJECT_POLICY = "REJECT"
 
 # debug 模式下显示调试信息（如正则转换过程）
 DEBUG = False
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
-    """执行外部命令（10 分钟超时）；输出写入 debug 日志，失败时记录错误后抛出。"""
+    """执行外部命令(10 分钟超时)；输出写入 debug 日志，失败时记录错误后抛出。"""
     try:
         result = subprocess.run(
             cmd, check=True, capture_output=True, text=True,
@@ -60,31 +62,31 @@ def update_mirror(path: Path, branch: str) -> None:
     run(["git", "-C", str(path), "reset", "--hard", "FETCH_HEAD"])
 
 
-def ensure_cfw_parse() -> None:
-    """确保 cfw-parse 规则源可用（仅检出 rules.yaml），缺失时稀疏克隆，已存在时同步到远端最新。"""
+def ensure_cvr_parse() -> None:
+    """确保 cvr-parse 规则源可用（仅检出 rules.yaml），缺失时稀疏克隆，已存在时同步到远端最新。"""
     if RULES_FILE.exists():
-        logger.info("正在更新 cfw-parse 规则源...")
-        update_mirror(CFW_PARSE_DIR, CFW_PARSE_BRANCH)
-        logger.info("cfw-parse 规则源更新完成")
+        logger.info("正在更新 cvr-parse 规则源...")
+        update_mirror(CVR_PARSE_DIR, CVR_PARSE_BRANCH)
+        logger.info("cvr-parse 规则源更新完成")
         return
-    if (CFW_PARSE_DIR / ".git").exists():
+    if (CVR_PARSE_DIR / ".git").exists():
         # 目录已存在但规则文件缺失（如上游分支暂无 rules.yaml），按镜像重新同步
-        logger.info("正在恢复 cfw-parse 规则源...")
-        update_mirror(CFW_PARSE_DIR, CFW_PARSE_BRANCH)
-        logger.info("cfw-parse 规则源恢复完成")
+        logger.info("正在恢复 cvr-parse 规则源...")
+        update_mirror(CVR_PARSE_DIR, CVR_PARSE_BRANCH)
+        logger.info("cvr-parse 规则源恢复完成")
         return
-    logger.info("正在下载 cfw-parse 规则源...")
+    logger.info("正在下载 cvr-parse 规则源...")
     run(
         [
             "git", "clone", "--filter=blob:none", "--sparse", "--depth", "1",
-            "--no-checkout", "-b", CFW_PARSE_BRANCH, CFW_PARSE_REPO,
-            str(CFW_PARSE_DIR),
+            "--no-checkout", "-b", CVR_PARSE_BRANCH, CVR_PARSE_REPO,
+            str(CVR_PARSE_DIR),
         ]
     )
-    run(["git", "-C", str(CFW_PARSE_DIR), "sparse-checkout",
+    run(["git", "-C", str(CVR_PARSE_DIR), "sparse-checkout",
          "set", "--no-cone", "rules.yaml"])
-    run(["git", "-C", str(CFW_PARSE_DIR), "checkout"])
-    logger.info("cfw-parse 规则源下载完成")
+    run(["git", "-C", str(CVR_PARSE_DIR), "checkout"])
+    logger.info("cvr-parse 规则源下载完成")
 
 
 def ensure_domain_list() -> None:
@@ -360,7 +362,7 @@ def expand_geoip(name: str) -> list[str]:
 
 
 def load_rule_lines() -> list[str]:
-    """读取 cfw-parse/rules.yaml，返回按序排列的规则行：reject 段在前，proxy 段在后。"""
+    """读取 cvr-parse/rules.yaml，返回按序排列的规则行：reject 段在前，proxy 段在后。"""
     if not RULES_FILE.exists():
         raise FileNotFoundError(f"未找到规则源文件 {RULES_FILE}")
     data = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
@@ -378,13 +380,20 @@ def load_rule_lines() -> list[str]:
             continue
         if not isinstance(entries, list):
             raise ValueError(f"{RULES_FILE} 的 {section} 段应为列表")
-        # reject 条目自带策略原样使用；proxy 条目不含策略，由 build_rules 补默认策略
-        lines.extend(str(entry) for entry in entries)
+        for entry in entries:
+            line = str(entry).strip()
+            parts = [part.strip() for part in line.split(",")]
+            # reject 段条目可能不含策略（第二段即策略的类型除外），补 REJECT
+            if (section == "reject" and len(parts) == 2
+                    and parts[0].upper() not in {"FINAL", "MATCH"}):
+                line = f"{line},{REJECT_POLICY}"
+            # proxy 条目不含策略，由 build_rules 补默认策略
+            lines.append(line)
     return lines
 
 
 def build_rules() -> list[str]:
-    "解析 cfw-parse/rules.yaml，展开 GEOSITE 条目，返回 [Rule] 段的规则行。"
+    "解析 cvr-parse/rules.yaml，展开 GEOSITE 条目，返回 [Rule] 段的规则行。"
     rules: list[str] = []
     seen: dict[str, str] = {}
     deduped = 0
@@ -492,7 +501,7 @@ def main() -> None:
         ),
     )
     try:
-        ensure_cfw_parse()
+        ensure_cvr_parse()
         ensure_domain_list()
         ensure_geoip()
         write_conf(build_rules())

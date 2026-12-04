@@ -1,12 +1,12 @@
 # sr-rules-mini
 
-根据规则源自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：以 [cfw-parse](https://github.com/Ouka2020/cfw-parse) 的 `rules.yaml` 为规则源，把 `GEOSITE` / `GEOIP` 规则展开为 Shadowrocket 的域名 / IP 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 与 Loyalsoldier 的 [geoip](https://github.com/Loyalsoldier/geoip) 同步数据。
+根据规则源自动生成 Shadowrocket 配置（`sr-rules.conf`）的小工具：以 [cvr-parse](https://github.com/Ouka2020/cvr-parse) 的 `rules.yaml` 为规则源，把 `GEOSITE` / `GEOIP` 规则展开为 Shadowrocket 的域名 / IP 规则，并定期从 v2fly 的 [domain-list-community](https://github.com/v2fly/domain-list-community) 与 Loyalsoldier 的 [geoip](https://github.com/Loyalsoldier/geoip) 同步数据。
 
 ## 工作原理
 
 ```mermaid
 flowchart LR
-    rules["cfw-parse/rules.yaml<br/>规则源"] --> gen["sr-rules-mini"]
+    rules["cvr-parse/rules.yaml<br/>规则源"] --> gen["sr-rules-mini"]
     template["template.conf<br/>配置骨架"] --> gen
     data["geosite 域名数据<br/>解析"] --> gen
     ip["geoip IP 数据<br/>解析"] --> gen
@@ -21,7 +21,7 @@ flowchart LR
 | `sr-rules.conf` | 生成产物，请勿手动编辑 |
 | `domain-list-community/` | `GEOSITE` 数据，由工具自动管理，每次执行同步到远端最新 |
 | `geoip/` | `GEOIP` 数据，由工具自动管理，每次执行同步到远端最新 |
-| `cfw-parse/` | 规则源镜像，由工具自动管理，每次执行同步到远端最新 |
+| `cvr-parse/` | 规则源镜像，由工具自动管理，每次执行同步到远端最新 |
 
 ## 使用
 
@@ -39,8 +39,8 @@ uv run sr-rules-mini debug
 
 每次执行会：
 
-1. 检查 `cfw-parse`、`GEOSITE` 和 `GEOIP` 数据镜像：不存在则稀疏克隆，已存在则同步到远端最新
-2. 解析 `cfw-parse/rules.yaml`，把 `GEOSITE` 和 `GEOIP` 条目展开为具体域名规则
+1. 检查 `cvr-parse`、`GEOSITE` 和 `GEOIP` 数据镜像：不存在则稀疏克隆，已存在则同步到远端最新
+2. 解析 `cvr-parse/rules.yaml`，把 `GEOSITE` 和 `GEOIP` 条目展开为具体域名规则
 3. 以 `template.conf` 为骨架填充 `[Rule]` 段，生成 `sr-rules.conf`，并更新构建时间（UTC 时间）
 
 ## rules.yaml 语法
@@ -48,9 +48,9 @@ uv run sr-rules-mini debug
 规则源为含两个列表分段，按 `reject`、`proxy` 的顺序原样输出到 `[Rule]` 段：
 
 ```yaml
-# 固定走 REJECT 的完整规则
+# 固定走 REJECT 的规则前缀（不含目标策略组）
 reject:
-  - GEOSITE,category-ads-all,REJECT
+  - GEOSITE,category-ads-all
 
 # 需要走代理的规则前缀（不含目标策略组）
 proxy:
@@ -58,7 +58,7 @@ proxy:
   - DOMAIN-SUFFIX,metacubex.one
 ```
 
-`reject` 段条目自带策略，原样使用；`proxy` 段条目缺少策略，自动补默认策略 `Proxy`。
+`reject` 段条目缺少策略时自动补 `REJECT`（显式指定策略则原样使用）；`proxy` 段条目缺少策略时自动补默认策略 `Proxy`。
 
 `GEOSITE,<列表名>[@<属性>][,<策略>]` 会展开为多条规则，映射关系：
 

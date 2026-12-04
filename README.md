@@ -67,7 +67,7 @@ proxy:
 | `example.com` / `domain:example.com` | `DOMAIN-SUFFIX,example.com,<策略>` |
 | `full:www.example.com` | `DOMAIN,www.example.com,<策略>` |
 | `keyword:xxx` | `DOMAIN-KEYWORD,xxx,<策略>` |
-| `regexp:...` | 优先转 `DOMAIN-WILDCARD`：字面保留，`\d` `\w` `[...]` 等单字符转 `?`，可变长度转 `*`，选择组 `(a|b)` 拆多条，`(^|\.)` 拆裸域 + 子域两条；无法表达时回退 `URL-REGEX`：末尾 `$` 改为 `/`、补协议头锚定、量词字符类转 `[a-z]*`，含逗号跳过 |
+| `regexp:...` | 优先转 `DOMAIN-WILDCARD`：字面保留，`\d` `\w` `[...]` 等单字符转 `?`，可变长度转 `*`，选择组 `(a\|b)` 拆多条，`(^\|\.)` 拆裸域 + 子域两条；无法表达时回退 `URL-REGEX`：末尾 `$` 改为 `/`、补协议头锚定、量词字符类转 `[a-z]*`，含逗号跳过 |
 | `include:other` | 递归展开子列表 |
 | `@cn`、`@ads` 等属性 | 默认包含全部条目；`GEOSITE,google@cn` 仅取带该属性的条目 |
 

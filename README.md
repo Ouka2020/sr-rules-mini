@@ -58,7 +58,7 @@ proxy:
   - DOMAIN-SUFFIX,metacubex.one
 ```
 
-`reject` 段条目缺少策略时自动补 `REJECT`（显式指定策略则原样使用）；`proxy` 段条目缺少策略时自动补默认策略 `Proxy`。
+`reject` 段条目缺少策略时自动补 `REJECT`（显式指定策略则原样使用）；`proxy` 段条目缺少策略时自动补默认策略 `PROXY`。
 
 `GEOSITE,<列表名>[@<属性>][,<策略>]` 会展开为多条规则，映射关系：
 

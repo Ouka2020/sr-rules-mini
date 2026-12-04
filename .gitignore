@@ -224,11 +224,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# geosite data
+# geosite data source
 domain-list-community/
 
-# geoip data
+# geoip data source
 geoip/
 
-# cvr-parse rules source (sparse clone, rules.yaml only)
+# cvr-parse rules source
 cvr-parse/

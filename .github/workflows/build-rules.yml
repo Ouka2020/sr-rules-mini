@@ -1,4 +1,4 @@
-name: Build sr-rules.conf
+name: Build rules
 
 on:
   schedule:
@@ -34,12 +34,13 @@ jobs:
 
       - name: Commit and push changes
         run: |
-          if git diff --quiet -- sr-rules.conf; then
-            echo "sr-rules.conf 无变化，跳过提交"
+          # 忽略 build time 行的变化，规则内容未变则不提交
+          if git diff --quiet -I'^# build time:' -- sr-rules.conf; then
+            echo "sr-rules.conf 规则内容无变化，跳过提交"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add sr-rules.conf
-          git commit -m "chore: 周期性更新 sr-rules.conf [skip ci]"
+          git commit -m "chore: 自动生成 [skip ci]"
           git push

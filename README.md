@@ -45,7 +45,7 @@ uv run sr-rules-mini debug
 
 ## rules.yaml 语法
 
-规则源为含两个列表分段，按 `reject`、`proxy` 的顺序原样输出到 `[Rule]` 段：
+规则源为含两个列表分段，按 `reject`、`proxy` 的顺序输出到 `[Rule]` 段：
 
 ```yaml
 # 固定走 REJECT 的规则前缀（不含目标策略组）
@@ -59,6 +59,8 @@ proxy:
 ```
 
 `reject` 段条目缺少策略时自动补 `REJECT`（显式指定策略则原样使用）；`proxy` 段条目缺少策略时自动补默认策略 `PROXY`。
+
+`rules.yaml` 无需包含兜底规则，生成时总是在 `[Rule]` 段末尾追加 `FINAL,DIRECT`。
 
 `GEOSITE,<列表名>[@<属性>][,<策略>]` 会展开为多条规则，映射关系：
 

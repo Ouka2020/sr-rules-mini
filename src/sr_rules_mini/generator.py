@@ -31,6 +31,8 @@ GEOIP_BRANCH = "release"
 DEFAULT_POLICY = "PROXY"
 # reject 段条目未显式指定策略时补此策略
 REJECT_POLICY = "REJECT"
+# rules.yaml 不再提供兜底规则，统一追加在 [Rule] 段末尾
+FINAL_RULE = "FINAL,DIRECT"
 
 # debug 模式下显示调试信息（如正则转换过程）
 DEBUG = False
@@ -393,7 +395,7 @@ def load_rule_lines() -> list[str]:
 
 
 def build_rules() -> list[str]:
-    "解析 cvr-parse/rules.yaml，展开 GEOSITE 条目，返回 [Rule] 段的规则行。"
+    "解析 cvr-parse/rules.yaml，展开 GEOSITE 条目，返回 [Rule] 段的规则行（末尾补 FINAL,DIRECT）。"
     rules: list[str] = []
     seen: dict[str, str] = {}
     deduped = 0
@@ -441,6 +443,8 @@ def build_rules() -> list[str]:
             if len(parts) == 2 and parts[0].upper() not in {"FINAL", "MATCH"}:
                 parts.append(DEFAULT_POLICY)
             append(",".join(parts))
+    # 兜底规则始终放在最后
+    append(FINAL_RULE)
     if deduped:
         logger.debug(
             f"全局去重 {deduped} 条重复规则"
@@ -450,7 +454,7 @@ def build_rules() -> list[str]:
 
 
 def write_conf(rules: list[str]) -> None:
-    """以 template.conf 为骨架生成 sr-rules.conf，刷新构建时间并填充 [Rule] 段。"""
+    """以 template.conf 为骨架生成 sr-rules.conf, 刷新构建时间并填充 [Rule] 段。"""
     if not TEMPLATE_FILE.exists():
         raise FileNotFoundError(f"未找到配置模板 {TEMPLATE_FILE}")
     text = TEMPLATE_FILE.read_text(encoding="utf-8")

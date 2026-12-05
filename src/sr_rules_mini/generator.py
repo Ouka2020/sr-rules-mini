@@ -32,7 +32,7 @@ DEFAULT_POLICY = "PROXY"
 # reject 段条目未显式指定策略时补此策略
 REJECT_POLICY = "REJECT"
 # rules.yaml 不再提供兜底规则，统一追加在 [Rule] 段末尾
-FINAL_RULE = "FINAL,DIRECT"
+FINAL_RULE = "MATCH,DIRECT"
 
 # debug 模式下显示调试信息（如正则转换过程）
 DEBUG = False

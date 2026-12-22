@@ -3,12 +3,11 @@
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
 from loguru import logger
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,9 +41,15 @@ def run(cmd: list[str], cwd: Path | None = None) -> None:
     """执行外部命令(10 分钟超时)；输出写入 debug 日志，失败时记录错误后抛出。"""
     try:
         result = subprocess.run(
-            cmd, check=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace",
-            cwd=cwd, timeout=600)
+            cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=cwd,
+            timeout=600,
+        )
     except subprocess.TimeoutExpired:
         logger.error(f"命令执行超时：{' '.join(cmd)}")
         raise
@@ -80,13 +85,30 @@ def ensure_cvr_parse() -> None:
     logger.info("正在下载 cvr-parse 规则源...")
     run(
         [
-            "git", "clone", "--filter=blob:none", "--sparse", "--depth", "1",
-            "--no-checkout", "-b", CVR_PARSE_BRANCH, CVR_PARSE_REPO,
+            "git",
+            "clone",
+            "--filter=blob:none",
+            "--sparse",
+            "--depth",
+            "1",
+            "--no-checkout",
+            "-b",
+            CVR_PARSE_BRANCH,
+            CVR_PARSE_REPO,
             str(CVR_PARSE_DIR),
         ]
     )
-    run(["git", "-C", str(CVR_PARSE_DIR), "sparse-checkout",
-         "set", "--no-cone", "rules.yaml"])
+    run(
+        [
+            "git",
+            "-C",
+            str(CVR_PARSE_DIR),
+            "sparse-checkout",
+            "set",
+            "--no-cone",
+            "rules.yaml",
+        ]
+    )
     run(["git", "-C", str(CVR_PARSE_DIR), "checkout"])
     logger.info("cvr-parse 规则源下载完成")
 
@@ -102,13 +124,20 @@ def ensure_domain_list() -> None:
     logger.info("正在下载 geosite 数据...")
     run(
         [
-            "git", "clone", "--filter=blob:none", "--sparse", "--depth", "1",
-            "--no-checkout", "-b", GEOSITE_BRANCH, GEOSITE_REPO,
+            "git",
+            "clone",
+            "--filter=blob:none",
+            "--sparse",
+            "--depth",
+            "1",
+            "--no-checkout",
+            "-b",
+            GEOSITE_BRANCH,
+            GEOSITE_REPO,
             str(GEOSITE_DIR),
         ]
     )
-    run(["git", "-C", str(GEOSITE_DIR), "sparse-checkout",
-         "set", "--no-cone", "data/"])
+    run(["git", "-C", str(GEOSITE_DIR), "sparse-checkout", "set", "--no-cone", "data/"])
     run(["git", "-C", str(GEOSITE_DIR), "checkout"])
     logger.info("geosite 数据下载完成")
 
@@ -124,12 +153,20 @@ def ensure_geoip() -> None:
     logger.info("正在下载 geoip 数据...")
     run(
         [
-            "git", "clone", "--filter=blob:none", "--sparse", "--depth", "1",
-            "--no-checkout", "-b", GEOIP_BRANCH, GEOIP_REPO, str(GEOIP_DIR),
+            "git",
+            "clone",
+            "--filter=blob:none",
+            "--sparse",
+            "--depth",
+            "1",
+            "--no-checkout",
+            "-b",
+            GEOIP_BRANCH,
+            GEOIP_REPO,
+            str(GEOIP_DIR),
         ]
     )
-    run(["git", "-C", str(GEOIP_DIR), "sparse-checkout",
-         "set", "--no-cone", "text/"])
+    run(["git", "-C", str(GEOIP_DIR), "sparse-checkout", "set", "--no-cone", "text/"])
     run(["git", "-C", str(GEOIP_DIR), "checkout"])
     logger.info("geoip 数据下载完成")
 
@@ -148,7 +185,7 @@ def preprocess_regexp(regexp: str) -> str:
     return f"^https?://{pattern}"
 
 
-def _wildcardize(fragment: str) -> str | None:
+def _transform_to_wildcard(fragment: str) -> str | None:
     """把不含分组的正则片段转为 DOMAIN-WILDCARD 文本；无法表达时返回 None。"""
     out: list[str] = []
     i, n = 0, len(fragment)
@@ -170,7 +207,7 @@ def _wildcardize(fragment: str) -> str | None:
         elif c == "[":
             j = fragment.find("]", i + 1)
             # 取反字符类无法用通配符表达
-            if j == -1 or fragment[i + 1: i + 2] == "^":
+            if j == -1 or fragment[i + 1 : i + 2] == "^":
                 return None
             atom = None
             i = j + 1
@@ -192,7 +229,7 @@ def _wildcardize(fragment: str) -> str | None:
             j = fragment.find("}", i)
             if j == -1:
                 return None
-            quant = fragment[i: j + 1]
+            quant = fragment[i : j + 1]
             if not re.fullmatch(r"\{\d+(?:,\d*)?\}", quant):
                 return None
             i = j + 1
@@ -244,7 +281,7 @@ def regexp_to_wildcards(regexp: str) -> list[str] | None:
                 expanded.append(item)
                 continue
             changed = True
-            prefix, suffix = item[: match.start()], item[match.end():]
+            prefix, suffix = item[: match.start()], item[match.end() :]
             for option in match.group(1).split("|"):
                 expanded.append(prefix + option + suffix)
         results = expanded
@@ -253,7 +290,7 @@ def regexp_to_wildcards(regexp: str) -> list[str] | None:
 
     values: list[str] = []
     for item in results:
-        wc = _wildcardize(item)
+        wc = _transform_to_wildcard(item)
         if wc is None or not re.fullmatch(r"[A-Za-z0-9.*?-]+", wc):
             return None
         values.append(wc)
@@ -290,25 +327,24 @@ def expand_geosite(name: str) -> list[str]:
                 continue
             tokens = line.split()
             entry = tokens[0]
-            entry_attrs = frozenset(tok.removeprefix("@")
-                                    for tok in tokens[1:])
+            entry_attrs = frozenset(tok.removeprefix("@") for tok in tokens[1:])
             if entry.startswith("include:"):
-                sub = walk(entry.removeprefix(
-                    "include:"), stack + (list_name,))
+                sub = walk(entry.removeprefix("include:"), stack + (list_name,))
                 # include 带属性时只引入子列表中带相应属性的条目
                 if entry_attrs:
                     sub = [item for item in sub if item[2] & entry_attrs]
                 result.extend(sub)
                 continue
             if entry.startswith("full:"):
-                result.append(
-                    ("DOMAIN", entry.removeprefix("full:"), entry_attrs))
+                result.append(("DOMAIN", entry.removeprefix("full:"), entry_attrs))
             elif entry.startswith("domain:"):
                 result.append(
-                    ("DOMAIN-SUFFIX", entry.removeprefix("domain:"), entry_attrs))
+                    ("DOMAIN-SUFFIX", entry.removeprefix("domain:"), entry_attrs)
+                )
             elif entry.startswith("keyword:"):
                 result.append(
-                    ("DOMAIN-KEYWORD", entry.removeprefix("keyword:"), entry_attrs))
+                    ("DOMAIN-KEYWORD", entry.removeprefix("keyword:"), entry_attrs)
+                )
             elif entry.startswith("regexp:"):
                 regexp = entry.removeprefix("regexp:")
                 logger.debug(f"正则 [{list_name}]: {regexp}")
@@ -369,7 +405,7 @@ def load_rule_lines() -> list[str]:
         raise FileNotFoundError(f"未找到规则源文件 {RULES_FILE}")
     data = yaml.safe_load(RULES_FILE.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
-        raise ValueError(f"{RULES_FILE} 顶层应为映射结构")
+        raise TypeError(f"{RULES_FILE} 顶层应为映射结构")
     unknown = set(data) - {"reject", "proxy"}
     if unknown:
         raise ValueError(
@@ -381,13 +417,16 @@ def load_rule_lines() -> list[str]:
         if entries is None:
             continue
         if not isinstance(entries, list):
-            raise ValueError(f"{RULES_FILE} 的 {section} 段应为列表")
+            raise TypeError(f"{RULES_FILE} 的 {section} 段应为列表")
         for entry in entries:
             line = str(entry).strip()
             parts = [part.strip() for part in line.split(",")]
             # reject 段条目可能不含策略（第二段即策略的类型除外），补 REJECT
-            if (section == "reject" and len(parts) == 2
-                    and parts[0].upper() not in {"FINAL", "MATCH"}):
+            if (
+                section == "reject"
+                and len(parts) == 2
+                and parts[0].upper() not in {"FINAL", "MATCH"}
+            ):
                 line = f"{line},{REJECT_POLICY}"
             # proxy 条目不含策略，由 build_rules 补默认策略
             lines.append(line)
@@ -424,16 +463,11 @@ def build_rules() -> list[str]:
             if len(parts) == 2:
                 parts.append(DEFAULT_POLICY)
             if len(parts) != 3:
-                raise ValueError(
-                    f"规则条目格式应为 {kind},<列表名>[,<策略>]：{raw}"
-                )
+                raise ValueError(f"规则条目格式应为 {kind},<列表名>[,<策略>]：{raw}")
             _, name, policy = parts
-            expanded = expand_geosite(
-                name) if kind == "GEOSITE" else expand_geoip(name)
+            expanded = expand_geosite(name) if kind == "GEOSITE" else expand_geoip(name)
             if not expanded:
-                raise ValueError(
-                    f"规则条目 {kind},{name} 未展开出任何规则"
-                )
+                raise ValueError(f"规则条目 {kind},{name} 未展开出任何规则")
             logger.debug(f"{kind},{name} 展开为 {len(expanded)} 条规则 -> {policy}")
             for item in expanded:
                 append(f"{item},{policy}")
@@ -448,7 +482,11 @@ def build_rules() -> list[str]:
     if deduped:
         logger.debug(
             f"全局去重 {deduped} 条重复规则"
-            + (f"（其中 {conflicts} 条策略冲突，保留首次出现的策略）" if conflicts else "")
+            + (
+                f"（其中 {conflicts} 条策略冲突，保留首次出现的策略）"
+                if conflicts
+                else ""
+            )
         )
     return rules
 
@@ -459,11 +497,12 @@ def write_conf(rules: list[str]) -> None:
         raise FileNotFoundError(f"未找到配置模板 {TEMPLATE_FILE}")
     text = TEMPLATE_FILE.read_text(encoding="utf-8")
 
-    utc_now = datetime.now(timezone.utc)
+    utc_now = datetime.now(UTC)
     build_line = f"# build time: UTC {utc_now.strftime('%Y-%m-%d %H:%M:%S')}"
-    if re.search(r"^# build time:.*$", text, flags=re.M):
-        text = re.sub(r"^# build time:.*$", build_line,
-                      text, count=1, flags=re.M)
+    if re.search(r"^# build time:.*$", text, flags=re.MULTILINE):
+        text = re.sub(
+            r"^# build time:.*$", build_line, text, count=1, flags=re.MULTILINE
+        )
     else:
         text = f"{build_line}\n{text}"
 
